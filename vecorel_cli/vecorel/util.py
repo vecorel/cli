@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -174,6 +175,12 @@ def name_from_uri(url):
         except ValueError:
             pass
     return os.path.basename(url)
+
+
+def folder_hash_from_uri(url: str) -> str:
+    """A short hash of the URL without its file name, query and fragment."""
+    folder = re.split(r"[?#]", url, maxsplit=1)[0].rsplit("/", 1)[0]
+    return hashlib.sha256(folder.encode()).hexdigest()[:16]
 
 
 def is_url(url: str) -> bool:

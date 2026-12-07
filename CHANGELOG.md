@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- The download cache keeps the files of each source folder in their own subfolder, named by a
+  hash of the URL without the file name. Files with the same name from different folders, such
+  as one archive per year, no longer share a cache entry. Existing caches are not reused.
+
 ## [v0.4.4] - 2026-11-09
 
 ### Added
