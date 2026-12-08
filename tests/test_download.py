@@ -199,6 +199,31 @@ def test_multivolume_7z_is_downloaded_and_extracted(explicit_cache, tmp_folder, 
             assert (tmp_folder / folder_hash_from_uri(base_url) / part).exists()
 
 
+def test_local_multivolume_7z_is_extracted_into_the_cache(tmp_folder):
+    """Local parts are read in place; nothing is written next to them."""
+    arcname = "PARCELLES.gpkg"
+    payload = b"crop fields payload " * 200
+    measure = io.BytesIO()
+    with py7zr.SevenZipFile(measure, "w") as sz_file:
+        sz_file.writestr(payload, arcname)
+    source = tmp_folder / "source"
+    source.mkdir()
+    with multivolumefile.MultiVolume(
+        str(source / "data.7z"), mode="wb", volume=len(measure.getvalue()) // 3 + 1, ext_digits=3
+    ) as volume:
+        with py7zr.SevenZipFile(volume, "w") as sz_file:
+            sz_file.writestr(payload, arcname)
+    parts = sorted(source.iterdir())
+    assert len(parts) > 1, "the payload must span several volumes for this test"
+
+    cache = tmp_folder / "cache"
+    uris = {str(part): ([arcname] if i == 0 else []) for i, part in enumerate(parts)}
+    [(extracted, _)] = BaseConverter().download_files(uris, cache_folder=str(cache))
+
+    assert extracted == str(cache / "extracted.data" / arcname)
+    assert sorted(source.iterdir()) == parts
+
+
 def test_same_file_name_in_two_folders_is_cached_twice(tmp_folder, monkeypatch):
     """Sources that name their files alike per year must not share a cache entry."""
 

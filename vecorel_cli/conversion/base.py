@@ -525,7 +525,12 @@ class BaseConverter(LoggerMixin):
         first = min(volumes, key=lambda uri: int(re.search(r"\.(\d{3})$", uri).group(1)))
         archive = re.sub(r"\.\d{3}$", "", parts[0][0])  # <path>/<name>.7z.001 -> .7z
         name = os.path.basename(archive)
-        folder = os.path.join(os.path.dirname(archive), "extracted." + os.path.splitext(name)[0])
+        if isinstance(get_fs(first, **kwargs), LocalFileSystem):
+            # local parts are read in place and extracted into the cache
+            _, parent = self.get_cache(cache_folder)
+        else:
+            parent = os.path.dirname(archive)
+        folder = os.path.join(parent, "extracted." + os.path.splitext(name)[0])
         if not os.path.exists(folder):
             self.info(f"Extracting {len(volumes)} volumes of {name}")
             tmp_folder = folder + ".part"
