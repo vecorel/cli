@@ -7,9 +7,13 @@ from fsspec.implementations.local import LocalFileSystem
 
 import vecorel_cli.conversion.base as base
 from vecorel_cli.conversion.base import BaseConverter
-from vecorel_cli.vecorel.util import get_fs, merge_headers, stream_file
+from vecorel_cli.vecorel.util import folder_hash_from_uri, get_fs, merge_headers, stream_file
 
 URI = "https://example.invalid/data/fields.gml"
+
+
+def cached_files(folder):
+    return [p for p in folder.rglob("*") if p.is_file()]
 
 
 class _FakeStreamFile:
@@ -53,7 +57,7 @@ def test_failed_download_leaves_no_cache_file(tmp_folder, monkeypatch):
     with pytest.raises(RuntimeError, match="403"):
         BaseConverter().download_files(URI, cache_folder=str(tmp_folder))
 
-    assert list(tmp_folder.iterdir()) == [], "cache must be empty after a failed download"
+    assert cached_files(tmp_folder) == [], "cache must be empty after a failed download"
 
 
 def test_failed_download_is_retried_on_next_run(tmp_folder, monkeypatch):
@@ -73,9 +77,10 @@ def test_failed_download_is_retried_on_next_run(tmp_folder, monkeypatch):
     paths = BaseConverter().download_files(URI, cache_folder=str(tmp_folder))
 
     assert len(calls) == 2, "the second run must download again"
-    assert paths == [(str(tmp_folder / "fields.gml"), URI)]
-    assert (tmp_folder / "fields.gml").read_bytes() == b"<gml/>"
-    assert not (tmp_folder / "fields.gml.part").exists()
+    cached = tmp_folder / folder_hash_from_uri(URI) / "fields.gml"
+    assert paths == [(str(cached), URI)]
+    assert cached.read_bytes() == b"<gml/>"
+    assert cached_files(tmp_folder) == [cached], "no .part file is left"
 
 
 def test_successful_download_is_cached(tmp_folder, monkeypatch):
@@ -142,7 +147,7 @@ def test_truncated_download_is_not_cached(tmp_folder, monkeypatch):
     with pytest.raises(OSError, match="Incomplete download"):
         BaseConverter().download_files(URI, cache_folder=str(tmp_folder))
 
-    assert list(tmp_folder.iterdir()) == [], "a truncated download must not be cached"
+    assert cached_files(tmp_folder) == [], "a truncated download must not be cached"
 
 
 @pytest.mark.parametrize("explicit_cache", [True, False])
@@ -191,7 +196,48 @@ def test_multivolume_7z_is_downloaded_and_extracted(explicit_cache, tmp_folder, 
     if explicit_cache:
         # every volume was cached under its own name
         for part in parts:
-            assert (tmp_folder / part).exists()
+            assert (tmp_folder / folder_hash_from_uri(base_url) / part).exists()
+
+
+def test_local_multivolume_7z_is_extracted_into_the_cache(tmp_folder):
+    """Local parts are read in place; nothing is written next to them."""
+    arcname = "PARCELLES.gpkg"
+    payload = b"crop fields payload " * 200
+    measure = io.BytesIO()
+    with py7zr.SevenZipFile(measure, "w") as sz_file:
+        sz_file.writestr(payload, arcname)
+    source = tmp_folder / "source"
+    source.mkdir()
+    with multivolumefile.MultiVolume(
+        str(source / "data.7z"), mode="wb", volume=len(measure.getvalue()) // 3 + 1, ext_digits=3
+    ) as volume:
+        with py7zr.SevenZipFile(volume, "w") as sz_file:
+            sz_file.writestr(payload, arcname)
+    parts = sorted(source.iterdir())
+    assert len(parts) > 1, "the payload must span several volumes for this test"
+
+    cache = tmp_folder / "cache"
+    uris = {str(part): ([arcname] if i == 0 else []) for i, part in enumerate(parts)}
+    [(extracted, _)] = BaseConverter().download_files(uris, cache_folder=str(cache))
+
+    assert extracted == str(cache / "extracted.data" / arcname)
+    assert sorted(source.iterdir()) == parts
+
+
+def test_same_file_name_in_two_folders_is_cached_twice(tmp_folder, monkeypatch):
+    """Sources that name their files alike per year must not share a cache entry."""
+
+    def stream(fs, src_uri, dst_file, chunk_size=None):
+        dst_file.write(src_uri.encode())
+
+    monkeypatch.setattr(base, "stream_file", stream)
+
+    uris = [f"https://example.invalid/{year}/AVILA.gml" for year in (2025, 2026)]
+    paths = [BaseConverter().download_files(uri, cache_folder=str(tmp_folder)) for uri in uris]
+
+    for uri, [(path, _)] in zip(uris, paths):
+        with open(path) as f:
+            assert f.read() == uri
 
 
 def test_request_headers_go_with_every_download(tmp_folder, monkeypatch):

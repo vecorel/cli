@@ -37,6 +37,7 @@ from ..vecorel.schemas import Schemas
 from ..vecorel.typing import Sources
 from ..vecorel.util import (
     find_differing_crs,
+    folder_hash_from_uri,
     get_fs,
     merge_headers,
     name_from_uri,
@@ -430,11 +431,15 @@ class BaseConverter(LoggerMixin):
             cache_fs, cache_folder = self.get_cache(cache_folder)
 
             if isinstance(source_fs, LocalFileSystem):
+                folder = cache_folder
                 cache_file = uri
             else:
-                cache_file = os.path.join(cache_folder, name)
+                # one folder per source folder: sources name files alike across folders
+                folder = os.path.join(cache_folder, folder_hash_from_uri(uri))
+                cache_fs.makedirs(folder, exist_ok=True)
+                cache_file = os.path.join(folder, name)
 
-            zip_folder = os.path.join(cache_folder, "extracted." + os.path.splitext(name)[0])
+            zip_folder = os.path.join(folder, "extracted." + os.path.splitext(name)[0])
             must_extract = is_archive and not os.path.exists(zip_folder)
 
             if (not is_archive or must_extract) and not cache_fs.exists(cache_file):
@@ -513,16 +518,19 @@ class BaseConverter(LoggerMixin):
         multivolumefile, so they are downloaded as plain files and extracted in
         one go. Only the parts that carry target paths contribute output files.
         """
-        # download the parts as plain files; the returned paths locate the cache,
-        # which get_cache() cannot on its own when cache_folder is a temp directory
+        # download the parts as plain files; the returned paths locate their cache folder
         parts = self.download_files(
             {uri: name_from_uri(uri) for uri in volumes}, cache_folder, **kwargs
         )
-        _, cache_folder = self.get_cache(cache_folder)
         first = min(volumes, key=lambda uri: int(re.search(r"\.(\d{3})$", uri).group(1)))
         archive = re.sub(r"\.\d{3}$", "", parts[0][0])  # <path>/<name>.7z.001 -> .7z
         name = os.path.basename(archive)
-        folder = os.path.join(cache_folder, "extracted." + os.path.splitext(name)[0])
+        if isinstance(get_fs(first, **kwargs), LocalFileSystem):
+            # local parts are read in place and extracted into the cache
+            _, parent = self.get_cache(cache_folder)
+        else:
+            parent = os.path.dirname(archive)
+        folder = os.path.join(parent, "extracted." + os.path.splitext(name)[0])
         if not os.path.exists(folder):
             self.info(f"Extracting {len(volumes)} volumes of {name}")
             tmp_folder = folder + ".part"

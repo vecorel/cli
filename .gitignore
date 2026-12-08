@@ -27,6 +27,6 @@ htmlcov/
 
 # Example files
 /*.parquet
-/tests/data-files/convert/*/extracted.*/
+/tests/data-files/convert/**/extracted.*/
 /tests/data-files/convert/**/*.gfs
 *.tmp
