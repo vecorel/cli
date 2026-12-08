@@ -31644,8 +31644,8 @@ packages:
   timestamp: 1785359349999
 - pypi: ./
   name: vecorel-cli
-  version: 0.4.4
-  sha256: 9ebdb9a4aa24538f942b2d8a1294d956c97b2762e10075a74dce97f8f27ad7e1
+  version: 0.4.5
+  sha256: f46a08cbf395d3816eb8514b09b1e983b6502af4cafaae020ce23cab4e65f2d6
   requires_dist:
   - pyyaml>=6.0,<7.0
   - click>=8.1,<9.0
